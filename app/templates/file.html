@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+
+{% block title %}Upload - Facial Emotion Classifier{% endblock %}
+
+{% block content %}
+<section class="camera-section">
+
+    <h2>Upload Image</h2>
+
+    <div class="camera-layout">
+        <!-- LEFT: File Upload -->
+        <div class="camera-left">
+            <h3>Image Upload</h3>
+            <div class="camera-container">
+                <!-- Preview of uploaded image -->
+                <img id="imagePreview" style="display:none; width:100%; height:100%; object-fit:contain;"
+                    alt="Preview" />
+                <!-- Drag & drop / click to upload area (shown before image selected) -->
+                <div id="uploadPlaceholder" style="
+                    display:flex;
+                    flex-direction:column;
+                    align-items:center;
+                    justify-content:center;
+                    width:100%;
+                    height:100%;
+                    border: 2px dashed #aaa;
+                    border-radius: 8px;
+                    cursor:pointer;
+                    color:#aaa;
+                    font-size:1rem;
+                    gap: 10px;
+                ">
+                    <span style="font-size:2.5rem;">📁</span>
+                    <span>Click or drag & drop an image</span>
+                    <span style="font-size:0.8rem;">PNG, JPG, WEBP supported</span>
+                </div>
+                <!-- Hidden canvas used to pass image data to backend -->
+                <canvas id="canvas" style="display:none;"></canvas>
+                <!-- Hidden file input -->
+                <input type="file" id="fileInput" accept="image/*" style="display:none;" />
+            </div>
+            <p class="camera-note">Upload a photo with a visible face</p>
+            <div class="button-group">
+                <button id="selectBtn">Select Image</button>
+                <button id="clearBtn" style="display:none;">Clear</button>
+                <button id="predictBtn" style="display:none;">Process Image</button>
+            </div>
+        </div>
+
+        <!-- RIGHT: Processed Image & Prediction -->
+        <div class="camera-right">
+            <div class="processed-section" style="display:none;">
+                <h3>Processed Image</h3>
+                <div class="processed-container">
+                    <canvas id="processedCanvas"></canvas>
+                </div>
+            </div>
+
+            <div class="prediction-section" style="display:none;">
+                <h3>Prediction</h3>
+                <div id="predictionResult" class="prediction-result"></div>
+            </div>
+        </div>
+    </div>
+
+</section>
+
+<script>
+    const fileInput = document.getElementById("fileInput");
+    const imagePreview = document.getElementById("imagePreview");
+    const uploadPlaceholder = document.getElementById("uploadPlaceholder");
+    const canvas = document.getElementById("canvas");
+    const processedCanvas = document.getElementById("processedCanvas");
+    const selectBtn = document.getElementById("selectBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const predictBtn = document.getElementById("predictBtn");
+
+    const processedSection = document.querySelector(".processed-section");
+    const predictionSection = document.querySelector(".prediction-section");
+    const predictionResult = document.getElementById("predictionResult");
+
+    // ── Open file picker when "Select Image" clicked ──────────────────────────
+    selectBtn.addEventListener("click", () => fileInput.click());
+
+    // ── Also allow clicking the placeholder area ───────────────────────────────
+    uploadPlaceholder.addEventListener("click", () => fileInput.click());
+
+    // ── Drag & drop support ────────────────────────────────────────────────────
+    const container = uploadPlaceholder.parentElement;
+
+    container.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uploadPlaceholder.style.borderColor = "#22c55e";
+    });
+
+    container.addEventListener("dragleave", () => {
+        uploadPlaceholder.style.borderColor = "#aaa";
+    });
+
+    container.addEventListener("drop", (e) => {
+        e.preventDefault();
+        uploadPlaceholder.style.borderColor = "#aaa";
+        const file = e.dataTransfer.files[0];
+        if (file && file.type.startsWith("image/")) {
+            loadImageFile(file);
+        }
+    });
+
+    // ── Handle file selected via input ─────────────────────────────────────────
+    fileInput.addEventListener("change", () => {
+        const file = fileInput.files[0];
+        if (file) loadImageFile(file);
+    });
+
+    // ── Load image, draw to hidden canvas, show preview ───────────────────────
+    function loadImageFile(file) {
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            const img = new window.Image();
+            img.onload = function () {
+                // Draw to hidden canvas so we can toDataURL() later
+                canvas.width = img.width;
+                canvas.height = img.height;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0);
+
+                // Show preview
+                imagePreview.src = e.target.result;
+                imagePreview.style.display = "block";
+                uploadPlaceholder.style.display = "none";
+
+                // Show buttons
+                selectBtn.style.display = "none";
+                clearBtn.style.display = "inline-block";
+                predictBtn.style.display = "inline-block";
+
+                // Show right panels
+                processedSection.style.display = "block";
+                predictionSection.style.display = "block";
+
+                // Reset results
+                predictionResult.innerHTML = "";
+                processedCanvas.width = 48;
+                processedCanvas.height = 48;
+                const processedCtx = processedCanvas.getContext("2d");
+                processedCtx.clearRect(0, 0, 48, 48);
+
+                // Immediately send to /preprocess
+                sendToPreprocess(canvas.toDataURL("image/png"));
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    // ── Clear / reset ──────────────────────────────────────────────────────────
+    clearBtn.addEventListener("click", () => {
+        fileInput.value = "";
+        imagePreview.src = "";
+        imagePreview.style.display = "none";
+        uploadPlaceholder.style.display = "flex";
+
+        selectBtn.style.display = "inline-block";
+        clearBtn.style.display = "none";
+        predictBtn.style.display = "none";
+
+        processedSection.style.display = "none";
+        predictionSection.style.display = "none";
+        predictionResult.innerHTML = "";
+    });
+
+    // ── Send to /preprocess ────────────────────────────────────────────────────
+    function sendToPreprocess(imageData) {
+        fetch('/preprocess', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image_data: imageData })
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data.processed_image) {
+                    const img = new window.Image();
+                    img.onload = function () {
+                        processedCanvas.width = img.width;
+                        processedCanvas.height = img.height;
+                        const processedCtx = processedCanvas.getContext("2d");
+                        processedCtx.clearRect(0, 0, processedCanvas.width, processedCanvas.height);
+                        processedCtx.drawImage(img, 0, 0);
+                    };
+                    img.src = data.processed_image;
+                } else {
+                    const processedCtx = processedCanvas.getContext("2d");
+                    processedCtx.clearRect(0, 0, processedCanvas.width, processedCanvas.height);
+                }
+            })
+            .catch(err => {
+                console.error('Preprocess error:', err);
+            });
+    }
+
+    // ── Send processed image to /predict ──────────────────────────────────────
+    predictBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        const processedImageData = processedCanvas.toDataURL("image/png");
+
+        predictionResult.innerHTML = "<p>Processing...</p>";
+
+        fetch('/predict', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'image_data=' + encodeURIComponent(processedImageData)
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data && data.probabilities) {
+                    const emojis = [
+                        '\uD83D\uDE20', // Angry 😠
+                        '\uD83D\uDE16', // Disgust 😖
+                        '\uD83D\uDE31', // Fear 😱
+                        '\uD83D\uDE04', // Happy 😄
+                        '\uD83D\uDE22', // Sad 😢
+                        '\uD83D\uDE2E', // Surprise 😮
+                        '\uD83D\uDE10'  // Neutral 😐
+                    ];
+                    const emotions = [
+                        'Angry', 'Disgust', 'Fear', 'Happy', 'Sad', 'Surprise', 'Neutral'
+                    ];
+
+                    let maxIdx = 0;
+                    let maxVal = -Infinity;
+                    emotions.forEach((emo, i) => {
+                        if (data.probabilities[emo] > maxVal) {
+                            maxVal = data.probabilities[emo];
+                            maxIdx = i;
+                        }
+                    });
+
+                    let html = '<div style="display:flex; flex-direction:column; gap:10px;">';
+                    emotions.forEach((emo, i) => {
+                        const prob = data.probabilities[emo];
+                        const emoji = emojis[i];
+                        const color = (i === maxIdx) ? 'style="color:#22c55e;font-weight:bold;"' : '';
+                        html += `<div style="display:flex;align-items:center;gap:12px;font-size:1.5rem;">
+                        <span>${emoji}</span>
+                        <span>${emo}</span>
+                        <span ${color}>${(prob * 100).toFixed(1)}%</span>
+                    </div>`;
+                    });
+                    html += '</div>';
+                    predictionResult.innerHTML = html;
+                } else {
+                    predictionResult.innerHTML = '<p>Prediction failed.</p>';
+                }
+            })
+            .catch(err => {
+                predictionResult.innerHTML = '<p>Prediction error.</p>';
+                console.error('Prediction error:', err);
+            });
+    });
+</script>
+
+{% endblock %}
