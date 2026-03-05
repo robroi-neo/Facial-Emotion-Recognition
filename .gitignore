@@ -1,5 +1,10 @@
 .ipynb_checkpoints/
 *.pyc
 app/__pycache__/
-
+.venv/
+images/
 dataset/
+.python-version
+
+paper_text_fitz.txt 
+paper_text.txt

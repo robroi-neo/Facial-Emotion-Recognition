@@ -10,7 +10,7 @@ import cv2
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # ======== Load Model =========
-MODEL_PATH = BASE_DIR / "models" / "model.keras"
+MODEL_PATH = BASE_DIR / "models" / "CustomVGG.keras"
 model = load_model(MODEL_PATH)
 
 # ======== MediaPipe Face Detector (New Tasks API) =========
