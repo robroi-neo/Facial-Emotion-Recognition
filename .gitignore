@@ -8,3 +8,5 @@ dataset/
 
 paper_text_fitz.txt 
 paper_text.txt
+
+models/checkpoints
